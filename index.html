@@ -1,11 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta name="theme-color" content="#0b0e17">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="NS Studio">
-    <link rel="manifest" href="./manifest.json">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pure Voice - Mic Recording &amp; Soundwave</title>
@@ -1592,6 +1587,11 @@ footer.pv-centered-footer > .pv-footer-right-col {
     gap: 8px;
 }
 #pvCutDownSelectPanel.hidden { display: none !important; }</style>
+    <link rel="manifest" href="./manifest.json">
+    <meta name="theme-color" content="#ac8e0f">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body class="w-full m-0 p-3 sm:p-5 bg-[#0b0e17] text-slate-50 flex flex-col justify-between select-none">
 
@@ -24281,10 +24281,10 @@ if (dawTracksCanvas) {
         pvEnterFadeRangeMode._pvRep32FiveSecWrap = true;
     }
 })();
-;(function pvRepair33UnlimitedSmoothTracksAndUniqueColorsV2(){
+;(function pvRepair33UnlimitedSmoothTracksAndUniqueColorsV3(){
     "use strict";
-    if (window.__pvRepair33UnlimitedSmoothV2Installed) return;
-    window.__pvRepair33UnlimitedSmoothV2Installed = true;
+    if (window.__pvRepair33UnlimitedSmoothV3Installed) return;
+    window.__pvRepair33UnlimitedSmoothV3Installed = true;
 
     /* -----------------------------------------------------------------
        1. HIDE "1 selected" BADGE IN COPY DOWN PANEL (USE COPIES INPUT)
@@ -24384,20 +24384,24 @@ if (dawTracksCanvas) {
     var lanesCacheLen33 = -1;
     var lanesCacheFirstId33 = "";
     var lanesCacheLastId33 = "";
+    var lanesCacheLastTrackId33 = "";
     var lanesCacheVer33 = 0;
 
     function invalidateLanesCache33() {
         lanesCacheVer33++;
         lanesCache33 = null;
     }
+    window.pvInvalidateLanesCache = invalidateLanesCache33;
 
     if (typeof pvGetDawTrackLanes === "function" && !pvGetDawTrackLanes._pvRep33CacheWrap) {
         var _origGetLanes33 = pvGetDawTrackLanes;
         pvGetDawTrackLanes = function() {
             var len = timelineRegions ? timelineRegions.length : 0;
             var fId = len > 0 && timelineRegions[0] ? timelineRegions[0].id : "";
-            var lId = len > 0 && timelineRegions[len - 1] ? timelineRegions[len - 1].id : "";
-            if (lanesCache33 && lanesCacheRef33 === timelineRegions && lanesCacheLen33 === len && lanesCacheFirstId33 === fId && lanesCacheLastId33 === lId) {
+            var lastReg = len > 0 ? timelineRegions[len - 1] : null;
+            var lId = lastReg ? lastReg.id : "";
+            var lTid = lastReg ? (lastReg.trackId || lastReg.id) : "";
+            if (lanesCache33 && lanesCacheRef33 === timelineRegions && lanesCacheLen33 === len && lanesCacheFirstId33 === fId && lanesCacheLastId33 === lId && lanesCacheLastTrackId33 === lTid) {
                 return lanesCache33;
             }
             lanesCache33 = _origGetLanes33();
@@ -24405,6 +24409,7 @@ if (dawTracksCanvas) {
             lanesCacheLen33 = len;
             lanesCacheFirstId33 = fId;
             lanesCacheLastId33 = lId;
+            lanesCacheLastTrackId33 = lTid;
             return lanesCache33;
         };
         pvGetDawTrackLanes._pvRep33CacheWrap = true;
@@ -24755,6 +24760,128 @@ if (dawTracksCanvas) {
         renderTakesDashboard._pvRep33UniqueColWrap = true;
     }
 })();
+;(function pvRepair34PlayTrackAutoNewTrackAndRemoveLatencyFixV2(){
+    "use strict";
+    if (window.__pvRepair34PlayTrackAndNoLatencyV2Installed) return;
+    window.__pvRepair34PlayTrackAndNoLatencyV2Installed = true;
+
+    /* -----------------------------------------------------------------
+       1. COMPLETELY REMOVE LATENCY FIX BUTTON, MODAL & LOGIC
+       ----------------------------------------------------------------- */
+    try {
+        if (!document.getElementById("pvRepair34HideLatencyCss")) {
+            var st34 = document.createElement("style");
+            st34.id = "pvRepair34HideLatencyCss";
+            st34.textContent = "#openLatencyFixBtn, #latencyFixModal { display: none !important; visibility: hidden !important; pointer-events: none !important; }";
+            document.head.appendChild(st34);
+        }
+        var latBtn34 = document.getElementById("openLatencyFixBtn");
+        if (latBtn34 && latBtn34.parentNode) latBtn34.parentNode.removeChild(latBtn34);
+        var latModal34 = document.getElementById("latencyFixModal");
+        if (latModal34 && latModal34.parentNode) latModal34.parentNode.removeChild(latModal34);
+        if (typeof latencyState !== "undefined" && latencyState) {
+            latencyState.diskComp = false;
+            latencyState.autoPdc = false;
+            latencyState.compAutomations = false;
+            latencyState.adjustPos = false;
+            latencyState.manualOffsetMs = 0;
+            latencyState.lastAppliedSliderMs = 0;
+        }
+        if (typeof computeEffectiveLatencyCompMs === "function") {
+            computeEffectiveLatencyCompMs = function() { return 0; };
+        }
+        if (typeof updateLatencySvgAndReadout === "function") {
+            updateLatencySvgAndReadout = function() {};
+        }
+    } catch (_) {}
+
+    /* -----------------------------------------------------------------
+       2. SYNC Play Track: ON/OFF <-> Take Overlap Mode
+          - Play Track: ON  -> Keep Both Takes (Blend) + Auto New Track
+          - Play Track: OFF -> Punch-In Overwrite (Same Track)
+       ----------------------------------------------------------------- */
+    function syncOverlapModeWithPlayTrack34() {
+        if (typeof flState === "undefined" || !flState) return;
+        var nextMode = flState.playTrackWhileRec ? "keep" : "overwrite";
+        flState.overlapMode = nextMode;
+        var ovSel = document.getElementById("flOverlapModeSelect");
+        if (ovSel && ovSel.value !== nextMode) {
+            ovSel.value = nextMode;
+        }
+    }
+
+    if (typeof updatePlayTrackWhileRecUI === "function" && !updatePlayTrackWhileRecUI._pvRep34SyncWrap) {
+        var _origUpdPlayTrk34 = updatePlayTrackWhileRecUI;
+        updatePlayTrackWhileRecUI = function() {
+            var res = _origUpdPlayTrk34.apply(this, arguments);
+            syncOverlapModeWithPlayTrack34();
+            return res;
+        };
+        updatePlayTrackWhileRecUI._pvRep34SyncWrap = true;
+    }
+    syncOverlapModeWithPlayTrack34();
+
+    /* -----------------------------------------------------------------
+       3. AUTO-OPEN SEPARATE NEW TRACK ON RECORD WHEN Play Track: ON
+       ----------------------------------------------------------------- */
+    var recContext34 = null;
+
+    if (typeof startRecording === "function" && !startRecording._pvRep34AutoTrackWrap) {
+        var _origStartRec34 = startRecording;
+        startRecording = async function() {
+            syncOverlapModeWithPlayTrack34();
+            var playOn = Boolean(typeof flState !== "undefined" && flState && flState.playTrackWhileRec);
+            var sel = (typeof timelineRegions !== "undefined" && selectedRegionId)
+                ? timelineRegions.find(function(r) { return r && r.id === selectedRegionId; })
+                : null;
+            var selTid = sel ? (sel.trackId || sel.id) : null;
+            var hadAudioOnTrack = Boolean(selTid && timelineRegions.some(function(r) {
+                return r && !r.isEmptyTrack && (r.trackId || r.id) === selTid && r.pcmData && r.pcmData.length >= 64;
+            }));
+            recContext34 = {
+                shouldSplitToNewTrack: Boolean(playOn && hadAudioOnTrack),
+                prevRegionIds: new Set((timelineRegions || []).map(function(r) { return r && r.id; }))
+            };
+            return _origStartRec34.apply(this, arguments);
+        };
+        startRecording._pvRep34AutoTrackWrap = true;
+    }
+
+    if (typeof stopRecording === "function" && !stopRecording._pvRep34AutoTrackWrap) {
+        var _origStopRec34 = stopRecording;
+        stopRecording = async function() {
+            var ctx34 = recContext34;
+            recContext34 = null;
+            var res = await _origStopRec34.apply(this, arguments);
+            try {
+                if (ctx34 && ctx34.shouldSplitToNewTrack && typeof timelineRegions !== "undefined" && selectedRegionId) {
+                    var recReg = timelineRegions.find(function(r) { return r && r.id === selectedRegionId; });
+                    if (recReg && !recReg.isEmptyTrack && !ctx34.prevRegionIds.has(recReg.id)) {
+                        var newTid = "trk_rec_" + Date.now();
+                        var nextColor = (typeof window.pvGenerateUniqueTrackColor === "function")
+                            ? window.pvGenerateUniqueTrackColor()
+                            : (recReg.color || "#ac8e0f");
+                        var lanesNow = (typeof pvGetDawTrackLanes === "function") ? pvGetDawTrackLanes().length : timelineRegions.length;
+                        recReg.trackId = newTid;
+                        recReg.color = nextColor;
+                        recReg.label = "Voice/Audio #" + (lanesNow + 1);
+                        recReg.trackName = recReg.label;
+                        if (typeof pvLockedRecTrackId !== "undefined") pvLockedRecTrackId = newTid;
+                        if (typeof pvLockedRecColor !== "undefined") pvLockedRecColor = nextColor;
+                        if (typeof window.pvInvalidateLanesCache === "function") window.pvInvalidateLanesCache();
+                        if (typeof dawState !== "undefined") dawState.lastTrackSig = "";
+                        if (typeof renderTakesDashboard === "function") renderTakesDashboard();
+                        if (typeof dawMarkDirty === "function") dawMarkDirty();
+                        if (typeof drawTimeline === "function") drawTimeline();
+                        if (typeof drawVcWaveformPreview === "function") drawVcWaveformPreview();
+                    }
+                }
+            } catch (_) {}
+            return res;
+        };
+        stopRecording._pvRep34AutoTrackWrap = true;
+    }
+})();
 // --- 14. Initialization ---
             /* __pvRepair19RemovedObsAndVocalChain */
             function safeInitApp() {
@@ -24789,13 +24916,11 @@ if (dawTracksCanvas) {
         })();
     </script>
 <script>
-(function(){
-  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-    window.addEventListener("load", function(){
-      navigator.serviceWorker.register("./sw.js").catch(function(){});
-    });
-  }
-})();
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("./sw.js").catch(function () {});
+  });
+}
 </script>
 </body>
 </html>
